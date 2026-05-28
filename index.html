@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Petal Drive</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='14' fill='%23ffb4d8'/%3E%3Ccircle cx='32' cy='12' r='10' fill='%23fff0fa'/%3E%3Ccircle cx='32' cy='52' r='10' fill='%23fff0fa'/%3E%3Ccircle cx='12' cy='32' r='10' fill='%23fff0fa'/%3E%3Ccircle cx='52' cy='32' r='10' fill='%23fff0fa'/%3E%3C/svg%3E" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --pink: #ffb4d8;
+        --pink-soft: #ffd6e9;
+        --pearl: #fff0fa;
+        --ink: #1a0a1f;
+        --hud-bg: rgba(20, 8, 26, 0.42);
+        --hud-edge: rgba(255, 180, 216, 0.35);
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #0a0312;
+        color: var(--pearl);
+        font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+        overflow: hidden;
+        height: 100%;
+        width: 100%;
+        user-select: none;
+        -webkit-font-smoothing: antialiased;
+      }
+      canvas { display: block; }
+
+      #game-canvas {
+        position: fixed; inset: 0; z-index: 0;
+      }
+
+      /* Subtle radial vignette overlay */
+      #vignette {
+        position: fixed; inset: 0; z-index: 5;
+        pointer-events: none;
+        background: radial-gradient(
+          ellipse at center,
+          rgba(0,0,0,0) 45%,
+          rgba(10,3,18,0.35) 80%,
+          rgba(10,3,18,0.85) 100%
+        );
+      }
+
+      #hud {
+        position: fixed; inset: 0; z-index: 10;
+        pointer-events: none;
+        font-feature-settings: 'tnum' 1, 'lnum' 1;
+      }
+
+      .hud-corner {
+        position: absolute;
+        padding: 16px 22px;
+        background: var(--hud-bg);
+        backdrop-filter: blur(12px) saturate(160%);
+        -webkit-backdrop-filter: blur(12px) saturate(160%);
+        border: 1px solid var(--hud-edge);
+        border-radius: 18px;
+        box-shadow: 0 6px 30px rgba(255, 120, 180, 0.12);
+      }
+      #hud-tl { top: 18px; left: 18px; }
+      #hud-tr { top: 18px; right: 18px; text-align: right; }
+      #hud-bl { bottom: 18px; left: 18px; }
+      #hud-br { bottom: 18px; right: 18px; }
+
+      #hud-lives { display: flex; gap: 6px; align-items: center; }
+      .heart {
+        width: 24px; height: 24px;
+        filter: drop-shadow(0 0 8px rgba(255, 120, 180, 0.7));
+        transition: opacity 0.2s ease, transform 0.2s ease;
+      }
+      .heart.empty { opacity: 0.22; transform: scale(0.86); filter: saturate(0.2); }
+
+      #hud-score { font-size: 26px; font-weight: 700; letter-spacing: 0.5px; }
+      #hud-combo { font-size: 14px; opacity: 0.85; margin-top: 2px; }
+      #hud-combo .x { color: #ffd6e9; }
+
+      .bar-label { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; opacity: 0.75; margin-bottom: 6px; }
+      .bar-track { width: 160px; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
+      .bar-fill { height: 100%; background: linear-gradient(90deg, var(--pink-soft), var(--pink)); transition: width 0.1s linear; box-shadow: 0 0 12px var(--pink); }
+      #hud-br { text-align: right; }
+      #pulse-ring { width: 44px; height: 44px; }
+
+      #hud-sector {
+        position: absolute;
+        top: 36px; left: 50%; transform: translateX(-50%);
+        font-size: 22px; letter-spacing: 4px; text-transform: uppercase;
+        opacity: 0; transition: opacity 0.6s ease;
+        text-shadow: 0 0 24px rgba(255,180,216,0.7);
+      }
+      #hud-sector.show { opacity: 1; }
+      #hud-sector .small { display: block; font-size: 11px; letter-spacing: 6px; opacity: 0.7; margin-top: 4px; }
+
+      #hud-powerups {
+        position: absolute;
+        bottom: 22px; left: 50%; transform: translateX(-50%);
+        display: flex; gap: 10px;
+      }
+      .pup-chip {
+        padding: 6px 12px; border-radius: 999px;
+        background: rgba(255, 240, 250, 0.15);
+        border: 1px solid var(--hud-edge);
+        font-size: 12px; letter-spacing: 2px;
+        text-transform: uppercase;
+        backdrop-filter: blur(8px);
+      }
+      .pup-chip .t { opacity: 0.75; margin-left: 6px; font-variant-numeric: tabular-nums; }
+
+      /* Center crosshair (tiny petal) */
+      #crosshair {
+        position: fixed; left: 50%; top: 50%; z-index: 6;
+        width: 18px; height: 18px; margin: -9px 0 0 -9px;
+        pointer-events: none; opacity: 0.6;
+        transition: opacity 0.2s;
+      }
+      #crosshair::before, #crosshair::after {
+        content: ''; position: absolute; inset: 0;
+        background: var(--pink-soft);
+        border-radius: 50%;
+      }
+      #crosshair::before { width: 3px; height: 12px; left: 7.5px; top: 3px; }
+      #crosshair::after  { width: 12px; height: 3px; top: 7.5px; left: 3px; }
+
+      /* === Overlay (menu / story / gameover / victory) === */
+      #overlay {
+        position: fixed; inset: 0; z-index: 20;
+        display: flex; align-items: center; justify-content: center;
+        background: radial-gradient(ellipse at center, rgba(10,3,18,0.78), rgba(10,3,18,0.95));
+        backdrop-filter: blur(6px);
+        opacity: 0; pointer-events: none;
+        transition: opacity 0.5s ease;
+      }
+      #overlay.show { opacity: 1; pointer-events: auto; }
+      #overlay .panel {
+        max-width: 720px; padding: 48px 56px; text-align: center;
+        border-radius: 32px;
+        background: linear-gradient(180deg, rgba(255,182,217,0.08), rgba(184,155,255,0.05));
+        border: 1px solid rgba(255,182,217,0.25);
+        box-shadow: 0 30px 120px rgba(255,120,180,0.18), inset 0 1px 0 rgba(255,255,255,0.06);
+      }
+      #overlay h1 {
+        margin: 0 0 20px; font-size: 44px; font-weight: 700; letter-spacing: 1px;
+        background: linear-gradient(120deg, #ffd6e9, #b89bff, #80e8ff);
+        -webkit-background-clip: text; background-clip: text;
+        color: transparent;
+        filter: drop-shadow(0 0 24px rgba(255, 180, 216, 0.4));
+      }
+      #overlay .body { font-size: 17px; line-height: 1.7; white-space: pre-wrap; opacity: 0.95; text-align: left; min-height: 200px;}
+      #overlay .cta { margin-top: 28px; font-size: 13px; letter-spacing: 4px; text-transform: uppercase; opacity: 0.85; }
+      #overlay .cta .key {
+        display: inline-block; padding: 4px 10px;
+        border: 1px solid rgba(255,255,255,0.4); border-radius: 6px;
+        margin: 0 6px;
+      }
+      #overlay .hint { margin-top: 20px; font-size: 12px; opacity: 0.55; letter-spacing: 1.5px; }
+
+      /* Menu controls layout */
+      #overlay .controls-grid {
+        margin-top: 18px;
+        display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px;
+        font-size: 13px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.8;
+        text-align: left;
+      }
+      #overlay .controls-grid .k {
+        display: inline-block; padding: 2px 8px;
+        border: 1px solid rgba(255,255,255,0.25); border-radius: 4px;
+        margin-right: 8px; font-size: 11px;
+      }
+
+      #overlay .score-out {
+        margin-top: 18px;
+        font-size: 22px; letter-spacing: 2px; opacity: 0.95;
+      }
+      #overlay .score-out b { color: #ffd6e9; }
+
+      .hidden { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+    <div id="vignette"></div>
+    <div id="crosshair"></div>
+
+    <div id="hud" class="hidden">
+      <div id="hud-tl" class="hud-corner">
+        <div id="hud-lives"></div>
+      </div>
+      <div id="hud-tr" class="hud-corner">
+        <div id="hud-score">0</div>
+        <div id="hud-combo">combo <span class="x">×1</span></div>
+      </div>
+      <div id="hud-bl" class="hud-corner">
+        <div class="bar-label">Boost</div>
+        <div class="bar-track"><div id="boost-fill" class="bar-fill" style="width:100%"></div></div>
+      </div>
+      <div id="hud-br" class="hud-corner">
+        <div class="bar-label">Bloom Pulse</div>
+        <svg id="pulse-ring" viewBox="0 0 44 44">
+          <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="3"/>
+          <circle id="pulse-arc" cx="22" cy="22" r="18" fill="none" stroke="#ffd6e9"
+                  stroke-width="3" stroke-linecap="round"
+                  stroke-dasharray="113.097" stroke-dashoffset="0"
+                  transform="rotate(-90 22 22)" style="filter: drop-shadow(0 0 6px #ffd6e9);"/>
+        </svg>
+      </div>
+      <div id="hud-sector"><span id="sector-name"></span><span class="small" id="sector-sub"></span></div>
+      <div id="hud-powerups"></div>
+    </div>
+
+    <div id="overlay">
+      <div class="panel">
+        <h1 id="ov-title">Petal Drive</h1>
+        <div class="body" id="ov-body"></div>
+        <div class="cta" id="ov-cta"></div>
+        <div id="ov-extra"></div>
+        <div class="hint" id="ov-hint"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
