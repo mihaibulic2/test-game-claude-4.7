@@ -21,11 +21,13 @@ import { SHIP_RADIUS, SHIP_INVULN_TIME } from './ship.js';
 
 // --- enemy stats ---
 export const ENEMY = {
-  mite:  { hp: 1, radius: 1.0, speed: 6,  contact: 1 },
-  drone: { hp: 2, radius: 1.2, speed: 10, contact: 1 },
-  hulk:  { hp: 5, radius: 2.4, speed: 5,  contact: 1 },
-  wisp:  { hp: 1, radius: 1.0, speed: 14, contact: 1 },
-  boss:  { hp: 80, radius: 6.0, speed: 4, contact: 1 },
+  // Mites are slower so they read as harmless drifters, not chasers.
+  // Hitboxes are slightly generous (radius vs render scale) so aim is fair.
+  mite:  { hp: 1, radius: 1.3, speed: 4.5, contact: 1 },
+  drone: { hp: 2, radius: 1.4, speed: 9,   contact: 1 },
+  hulk:  { hp: 5, radius: 2.6, speed: 4.5, contact: 1 },
+  wisp:  { hp: 1, radius: 1.2, speed: 13,  contact: 1 },
+  boss:  { hp: 80, radius: 6.2, speed: 4,  contact: 1 },
 };
 
 // --- bullets ---
@@ -203,23 +205,38 @@ function updateBoss(state, b, dt, prng) {
 }
 
 // --- player firing ---
+// intents.aim (optional) is a world-space point to fire toward. If present,
+// bullets are aimed at that point — independent of ship heading. Falls back
+// to the ship's forward direction when no aim is supplied (keyboard-only
+// scenarios, unit tests).
 export function updatePlayerFire(state, intents, dt) {
   state.fireCooldown = Math.max(0, state.fireCooldown - dt);
   if (!intents.fire || state.fireCooldown > 0) return;
   state.fireCooldown = FIRE_INTERVAL;
-  const f = forward(state.ship.heading.yaw, state.ship.heading.pitch);
-  // Spawn a bit ahead of the nose so it doesn't visibly clip the ship.
-  const muzzle = add(state.ship.pos, scale(f, 2));
+  const fwd = forward(state.ship.heading.yaw, state.ship.heading.pitch);
+  const muzzle = add(state.ship.pos, scale(fwd, 2));
+  // Aim direction: toward intents.aim if given, else ship-forward.
+  let dir = fwd;
+  if (intents.aim) {
+    const to = { x: intents.aim.x - muzzle.x, y: intents.aim.y - muzzle.y, z: intents.aim.z - muzzle.z };
+    const len2 = to.x * to.x + to.y * to.y + to.z * to.z;
+    if (len2 > 1e-6) {
+      const l = Math.sqrt(len2);
+      dir = { x: to.x / l, y: to.y / l, z: to.z / l };
+    }
+  }
   if (isActive(state.powerups, 'triple')) {
+    // Spread around the world-up axis (good enough for our gameplay — players
+    // don't notice the difference vs. a true camera-up spread).
     const cs = Math.cos((TRIPLE_SPREAD_DEG * Math.PI) / 180);
     const sn = Math.sin((TRIPLE_SPREAD_DEG * Math.PI) / 180);
-    const right = { x: f.x * cs - f.z * sn, y: f.y, z: f.x * sn + f.z * cs };
-    const left = { x: f.x * cs + f.z * sn, y: f.y, z: -f.x * sn + f.z * cs };
-    spawnBullet(state, muzzle, f, 'player');
+    const right = { x: dir.x * cs - dir.z * sn, y: dir.y, z: dir.x * sn + dir.z * cs };
+    const left = { x: dir.x * cs + dir.z * sn, y: dir.y, z: -dir.x * sn + dir.z * cs };
+    spawnBullet(state, muzzle, dir, 'player');
     spawnBullet(state, muzzle, right, 'player');
     spawnBullet(state, muzzle, left, 'player');
   } else {
-    spawnBullet(state, muzzle, f, 'player');
+    spawnBullet(state, muzzle, dir, 'player');
   }
 }
 

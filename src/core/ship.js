@@ -12,7 +12,7 @@ export const SHIP_FUEL_REGEN = 18;
 export const SHIP_BOOST_COST = 35;
 export const ARENA_RADIUS = 240;
 export const SHIP_RADIUS = 1.2;
-export const SHIP_INVULN_TIME = 1.4;
+export const SHIP_INVULN_TIME = 1.8;
 
 export function makeShip(pos = V(0, 0, 0)) {
   return {

@@ -6,6 +6,7 @@ import { makeScene } from './render/scene.js';
 import { makeInput } from './render/input.js';
 import { makeHud } from './render/hud.js';
 import { makeOverlay } from './render/overlay.js';
+import { makeHints } from './render/hints.js';
 import { ensureAudio, startAmbient } from './render/audio.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -13,6 +14,7 @@ const state = makeGame(0xC0FFEE);
 const input = makeInput();
 const hud = makeHud();
 const overlay = makeOverlay();
+const hints = makeHints();
 
 // Render scene is wrapped in try/catch so a WebGL failure still shows the
 // menu and a friendly error instead of a blank page.
@@ -40,6 +42,10 @@ let lastFinalScore = 0;
 let lastPhase = '';
 
 function syncOverlay() {
+  // Toggle the `playing` class on <body> — used to hide the system cursor.
+  const isPlay = !paused && state.phase === 'play';
+  document.body.classList.toggle('playing', isPlay);
+
   if (paused) { overlay.renderPause(); hud.show(false); return; }
   if (state.phase === 'menu') { overlay.renderMenu(); hud.show(false); }
   else if (state.phase === 'story') { overlay.renderStory(state.storyBeat, state.scoring.score); hud.show(false); }
@@ -95,7 +101,14 @@ function frame() {
   }
 
   // Read intents BEFORE clearing rising — intents.pulse depends on KeyR rising.
-  const intents = input.intents();
+  const rawIntents = input.intents();
+  // Decoupled-reticle aim: project the mouse position into 3D and pass it as
+  // intents.aim. Bullets fire toward that point instead of the ship's
+  // forward direction.
+  const ndc = input.mouseNDC();
+  let aim = null;
+  if (scene && scene.computeAim) aim = scene.computeAim(ndc.x, ndc.y);
+  const intents = aim ? { ...rawIntents, aim } : rawIntents;
   if (state.phase === 'play' && !paused) {
     tickGame(state, intents, dt);
   }
@@ -103,7 +116,12 @@ function frame() {
 
   // Render always (so menus get nebula drift / ship preview / etc.)
   if (scene) scene.tick(state, dt);
-  if (state.phase === 'play' && !paused) hud.update(state);
+  if (state.phase === 'play' && !paused) {
+    hud.update(state);
+    hints.update(state);
+  } else {
+    hints.update(state); // also handles fade-out
+  }
   overlay.tick(dt);
 
   // Phase transitions handled here so we don't dupe sync in tick.

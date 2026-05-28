@@ -47,6 +47,39 @@ export function makeShipMesh() {
   headlight.position.set(0, 0.05, -1.6);
   group.add(headlight);
 
+  // Face — two big glowing eyes that gently track the aim point. Each eye
+  // is a glowing white sclera + a soft dark pupil that drifts toward the
+  // aim direction in the ship's local frame.
+  const eyes = [];
+  for (const sx of [-0.32, 0.32]) {
+    const eyeWrap = new THREE.Group();
+    eyeWrap.position.set(sx, 0.18, -0.55);
+    const sclera = new THREE.Mesh(
+      new THREE.SphereGeometry(0.18, 14, 12),
+      new THREE.MeshBasicMaterial({
+        color: 0xfff0fa, transparent: true, opacity: 0.95,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }),
+    );
+    eyeWrap.add(sclera);
+    const pupil = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0x1a0a20 }),
+    );
+    pupil.position.set(0, 0, -0.11);
+    eyeWrap.add(pupil);
+    // Eyelid — sits just above the eye, scales vertically to blink.
+    const lid = new THREE.Mesh(
+      new THREE.SphereGeometry(0.19, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xfff5fb }),
+    );
+    lid.rotation.x = Math.PI;
+    lid.scale.y = 0.001; // closed
+    eyeWrap.add(lid);
+    group.add(eyeWrap);
+    eyes.push({ wrap: eyeWrap, sclera, pupil, lid });
+  }
+
   // Four petals around the body
   const petalGeom = new THREE.SphereGeometry(0.55, 22, 18);
   const petalMat = new THREE.MeshStandardMaterial({
@@ -75,25 +108,25 @@ export function makeShipMesh() {
     thrusters.push(t);
   }
 
-  // Sparkle trail — a points cloud behind the ship.
-  const TRAIL_N = 60;
+  // Sparkle trail — kept short so it never crosses behind the camera.
+  // The first N points (closest to ship) are masked out so the trail starts
+  // a few units back and won't bloom-flare in the camera's near plane.
+  const TRAIL_N = 22;
   const positions = new Float32Array(TRAIL_N * 3);
-  const sizes = new Float32Array(TRAIL_N);
   for (let i = 0; i < TRAIL_N; i++) {
-    positions[i * 3 + 0] = 0;
-    positions[i * 3 + 1] = 0;
-    positions[i * 3 + 2] = 0;
-    sizes[i] = 0;
+    positions[i * 3 + 0] = 1e6;
+    positions[i * 3 + 1] = 1e6;
+    positions[i * 3 + 2] = 1e6;
   }
   const trailGeom = new THREE.BufferGeometry();
   trailGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const trail = new THREE.Points(
     trailGeom,
     new THREE.PointsMaterial({
-      size: 0.55,
+      size: 0.38,
       color: 0xffd6e9,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.35,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
@@ -113,6 +146,8 @@ export function makeShipMesh() {
     thrusters,
     trail,
     trailHistory,
+    eyes,
+    blinkPhase: Math.random() * 6, // randomized so eyes don't blink in sync
     setPetalColor(hex) {
       for (const p of petals) {
         p.material.color.set(hex);
@@ -124,12 +159,44 @@ export function makeShipMesh() {
 }
 
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _aimLocal = new THREE.Vector3();
+const _aimWorld = new THREE.Vector3();
 
-export function updateShipMesh(ship, state, dt) {
+export function updateShipMesh(ship, state, aimWorld, dt) {
   const s = state.ship;
   ship.group.position.set(s.pos.x, s.pos.y, s.pos.z);
   _e.set(s.heading.pitch, -s.heading.yaw, 0);
   ship.group.quaternion.setFromEuler(_e);
+
+  // Eye tracking: convert the aim world point to the ship's local space, then
+  // drift each pupil a tiny distance in that direction. Eyes always look
+  // forward in repose; the aim just offsets the pupil position a touch.
+  if (aimWorld && ship.eyes) {
+    _aimWorld.set(aimWorld.x, aimWorld.y, aimWorld.z);
+    ship.group.worldToLocal(_aimLocal.copy(_aimWorld));
+    // Normalize the horizontal/vertical offset and apply a small max travel.
+    const maxOffset = 0.07;
+    const ax = Math.max(-1, Math.min(1, _aimLocal.x * 0.02));
+    const ay = Math.max(-1, Math.min(1, _aimLocal.y * 0.02));
+    for (const e of ship.eyes) {
+      e.pupil.position.x = ax * maxOffset;
+      e.pupil.position.y = ay * maxOffset;
+    }
+  }
+
+  // Blink every few seconds — eyelid slides closed then open quickly.
+  ship.blinkPhase += dt;
+  // Cycle of ~4s. Blink occupies last 0.18s of the cycle.
+  const cycle = 4.0;
+  const phase = ship.blinkPhase % cycle;
+  let lidY = 0.001;
+  if (phase > cycle - 0.18) {
+    const u = (phase - (cycle - 0.18)) / 0.18; // 0..1
+    // Triangle wave: 0 → 1 → 0
+    const k = u < 0.5 ? u * 2 : (1 - u) * 2;
+    lidY = 0.001 + k * 1.4;
+  }
+  for (const e of ship.eyes) e.lid.scale.y = lidY;
 
   // Petal wobble (subtle sine breathing)
   const t = (state.levelTime || 0);
@@ -158,24 +225,31 @@ export function updateShipMesh(ship, state, dt) {
   ship.body.material.opacity = blink ? 0.4 : 1.0;
   ship.body.material.transparent = blink;
 
-  // Update sparkle trail — append a snapshot of current ship pos
-  ship.trailHistory.push({ x: s.pos.x, y: s.pos.y, z: s.pos.z, age: 0 });
-  for (const p of ship.trailHistory) p.age += dt;
-  while (ship.trailHistory.length > 60) ship.trailHistory.shift();
+  // Update sparkle trail — append a snapshot of current ship pos. Trail is
+  // capped to 22 points so it spans only ~0.36s of flight and never
+  // intersects the camera near-plane.
+  const TRAIL_N = 22;
+  // Mask off the first 4 points so the trail visibly starts a few units
+  // behind the ship rather than right on top of it.
+  const MASK = 4;
+  ship.trailHistory.push({ x: s.pos.x, y: s.pos.y, z: s.pos.z });
+  while (ship.trailHistory.length > TRAIL_N) ship.trailHistory.shift();
   const arr = ship.trail.geometry.attributes.position.array;
-  for (let i = 0; i < 60; i++) {
-    const p = ship.trailHistory[i];
-    if (p) {
+  const histLen = ship.trailHistory.length;
+  for (let i = 0; i < TRAIL_N; i++) {
+    // History is oldest→newest. We render the OLDEST points as the visible
+    // tail. Hide the MASK newest ones (closest to ship).
+    if (i < histLen - MASK) {
+      const p = ship.trailHistory[i];
       arr[i * 3] = p.x;
       arr[i * 3 + 1] = p.y;
       arr[i * 3 + 2] = p.z;
     } else {
-      arr[i * 3] = arr[i * 3 + 1] = arr[i * 3 + 2] = 0;
+      arr[i * 3] = arr[i * 3 + 1] = arr[i * 3 + 2] = 1e6;
     }
   }
   ship.trail.geometry.attributes.position.needsUpdate = true;
-  ship.trail.material.opacity = 0.3;
-  // Trail must be in the scene; add it once.
+  // Add the trail to the scene once.
   if (!ship.trail.parent) {
     ship.group.parent && ship.group.parent.add(ship.trail);
   }

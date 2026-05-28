@@ -49,11 +49,12 @@ export function makeOverlay() {
     ctaEl.innerHTML = '<span class="key">Enter</span> begin';
     extraEl.innerHTML = `
       <div class="controls-grid">
+        <div><span class="k">Mouse</span> Aim</div>
         <div><span class="k">W S</span> Pitch up / down</div>
         <div><span class="k">A D</span> Yaw left / right</div>
-        <div><span class="k">Space</span> Fire light-pollen</div>
         <div><span class="k">Shift</span> Boost</div>
-        <div><span class="k">R</span> Bloom Pulse (AoE)</div>
+        <div><span class="k">Click / Space</span> Scatter pollen</div>
+        <div><span class="k">RClick / R</span> Bloom Pulse</div>
         <div><span class="k">Esc</span> Pause</div>
       </div>
     `;

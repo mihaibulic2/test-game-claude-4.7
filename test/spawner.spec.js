@@ -12,7 +12,7 @@ describe('spawner', () => {
     expect(r.spawnBoss).toBe(false);
   });
 
-  it('emits enemies over time at level 1 rate (~70 over 75s)', () => {
+  it('emits enemies over time at level 1 rate (gentle ramp post-peace)', () => {
     const s = makeSpawner();
     const prng = makePrng(1);
     let n = 0;
@@ -21,9 +21,21 @@ describe('spawner', () => {
       if (r.spawnEnemy) n++;
       if (r.spawnBoss) break;
     }
-    // Level 1 spawnRate 0.7 → 1.6 ramp over 75s ≈ 86 enemies. Allow slack.
-    expect(n).toBeGreaterThan(50);
-    expect(n).toBeLessThan(150);
+    // L1 rate 0.35→0.95 over ~69s ≈ ~45 enemies. Wide window for slack.
+    expect(n).toBeGreaterThan(20);
+    expect(n).toBeLessThan(120);
+  });
+
+  it('respects peaceTime — no enemies spawn in the peace bubble', () => {
+    const s = makeSpawner();
+    const prng = makePrng(1);
+    let n = 0;
+    // Simulate just the first 5 seconds of level 1 (peaceTime = 6).
+    for (let i = 0; i < 500; i++) {
+      const r = tickSpawner(s, LEVELS[0], 0.01, prng);
+      if (r.spawnEnemy) n++;
+    }
+    expect(n).toBe(0);
   });
 
   it('boss spawns exactly once at end of level', () => {

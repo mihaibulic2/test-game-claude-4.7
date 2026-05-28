@@ -351,6 +351,179 @@ export function spawnPulseRing(world, pos) {
   world.rings.push({ mesh: ring, age: 0, life: 0.7 });
 }
 
+// ---------- Persistent kill-blooms ----------
+// Tiny flowers left behind where enemies died. They drift gently up, twirl,
+// and fade. Pooled — never allocate per-kill.
+
+function makeBloomMesh(color) {
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.32, 12, 10),
+    new THREE.MeshBasicMaterial({
+      color: 0xfff0c8, transparent: true, opacity: 1,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }),
+  );
+  g.add(core);
+  const petalMat = new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: 1,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const petals = [];
+  for (let i = 0; i < 6; i++) {
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), petalMat.clone());
+    const a = (i / 6) * Math.PI * 2;
+    p.position.set(Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0);
+    p.scale.set(0.7, 0.45, 0.4);
+    p.rotation.z = a;
+    g.add(p);
+    petals.push(p);
+  }
+  return { group: g, core, petals };
+}
+
+function makeBloomPool(scene, color, count = 60) {
+  const pool = [];
+  for (let i = 0; i < count; i++) {
+    const m = makeBloomMesh(color);
+    m.group.visible = false;
+    m.active = false;
+    scene.add(m.group);
+    pool.push(m);
+  }
+  function tintAll(newColor) {
+    for (const m of pool) {
+      for (const p of m.petals) p.material.color.set(newColor);
+    }
+  }
+  function acquire() {
+    const free = pool.find((m) => !m.active);
+    if (free) return free;
+    const m = makeBloomMesh(color);
+    scene.add(m.group);
+    pool.push(m);
+    return m;
+  }
+  return { pool, tintAll, acquire };
+}
+
+export function spawnBloom(world, pos, color = null) {
+  const m = world.blooms.acquire();
+  m.active = true;
+  m.group.visible = true;
+  m.group.position.set(pos.x + (Math.random() - 0.5) * 0.6, pos.y + (Math.random() - 0.5) * 0.6, pos.z + (Math.random() - 0.5) * 0.6);
+  m.group.scale.setScalar(0.01);
+  m.group.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+  m.life = 7.0;
+  m.age = 0;
+  m.driftY = 1.2 + Math.random() * 0.6;
+  m.spin = (Math.random() - 0.5) * 1.2;
+  const c = color != null ? color : world.palette.primary;
+  for (const p of m.petals) p.material.color.set(c);
+}
+
+function updateBlooms(world, dt) {
+  for (const m of world.blooms.pool) {
+    if (!m.active) continue;
+    m.age += dt;
+    const u = m.age / m.life;
+    if (u >= 1) {
+      m.active = false;
+      m.group.visible = false;
+      continue;
+    }
+    // Pop-in (first 0.25s), gentle drift up, fade out toward end.
+    const popIn = Math.min(1, m.age / 0.25);
+    const ease = 1 - Math.pow(1 - popIn, 3); // ease-out cubic
+    m.group.scale.setScalar(ease * (1 - u * 0.4));
+    m.group.position.y += m.driftY * dt * (1 - u * 0.5);
+    m.group.rotation.z += m.spin * dt;
+    const fade = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
+    m.core.material.opacity = fade;
+    for (const p of m.petals) p.material.opacity = fade * 0.9;
+  }
+}
+
+// ---------- Hollow void ----------
+// A big dark sphere in the distance that visibly recedes as the player
+// makes progress through a sector.
+
+function makeHollowMesh(scene) {
+  // A large semi-transparent dark sphere with a torn-ring around it.
+  const group = new THREE.Group();
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 32, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0x070210,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    }),
+  );
+  group.add(core);
+  // A purple/black halo
+  const halo = new THREE.Mesh(
+    new THREE.SphereGeometry(1.15, 28, 20),
+    new THREE.MeshBasicMaterial({
+      color: 0x2a103a,
+      transparent: true,
+      opacity: 0.35,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+    }),
+  );
+  group.add(halo);
+  // Cracks / outer ring (torus with random rotation)
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.45, 0.04, 6, 64),
+    new THREE.MeshBasicMaterial({
+      color: 0xb04a8a,
+      transparent: true,
+      opacity: 0.35,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  group.add(ring);
+  // Second ring at a tilt
+  const ring2 = ring.clone();
+  ring2.rotation.x = Math.PI / 2;
+  ring2.material = ring.material.clone();
+  ring2.material.opacity = 0.22;
+  group.add(ring2);
+
+  scene.add(group);
+  group.visible = false;
+  return { group, core, halo, ring, ring2, baseScale: 26 };
+}
+
+function updateHollow(world, state, dt) {
+  const h = world.hollow;
+  if (!h) return;
+  // Show during play; hide otherwise.
+  const show = state.phase === 'play';
+  h.group.visible = show;
+  if (!show) return;
+
+  // Place the Hollow far in front of the ship's general direction. We anchor
+  // it relative to world origin so it doesn't feel like it follows the
+  // player — but we rotate it slowly for life.
+  const t = performance.now() * 0.0006;
+  h.group.position.set(Math.cos(t) * 60, 12 + Math.sin(t * 0.7) * 4, -260 + Math.sin(t) * 30);
+  h.group.rotation.y += dt * 0.12;
+  h.ring.rotation.z += dt * 0.18;
+  h.ring2.rotation.y += dt * 0.22;
+
+  // Progress 0..1 across the level — Hollow shrinks from 1.0 to 0.18.
+  const lvDur = (world._level && world._level.duration) || 75;
+  const prog = Math.max(0, Math.min(1, (state.levelTime || 0) / lvDur));
+  const s = (1 - prog * 0.82) * h.baseScale;
+  h.group.scale.setScalar(s);
+  // Opacity fades as it shrinks.
+  h.core.material.opacity = 0.85 * (1 - prog * 0.5);
+  h.halo.material.opacity = 0.35 * (1 - prog * 0.7);
+}
+
 // ---------- World aggregate ----------
 
 export function makeWorld(scene) {
@@ -360,21 +533,27 @@ export function makeWorld(scene) {
   const pickups = makePickupPool(scene);
   const particles = makeParticleSystem(scene, 600);
   const rings = [];
+  const blooms = makeBloomPool(scene, 0xffb4d8, 60);
+  const hollow = makeHollowMesh(scene);
   const palette = { primary: 0xffb4d8, accent: 0xfff0fa };
   return {
-    scene, enemies, playerBullets, enemyBullets, pickups, particles, rings, palette,
+    scene, enemies, playerBullets, enemyBullets, pickups, particles, rings,
+    blooms, hollow, palette, _level: null,
     setPalette(p) {
       this.palette = p;
-      // tint enemy bodies a touch toward sector primary
       for (const k of ['mite']) {
         for (const m of enemies.pools[k]) {
           m.body.material.color.set(p.primary);
           m.body.material.emissive.set(p.primary);
         }
       }
+      blooms.tintAll(p.primary);
     },
+    setLevel(level) { this._level = level; },
   };
 }
+
+export { updateBlooms, updateHollow };
 
 // Per-frame: rebuild visible enemies/bullets/pickups from state.
 export function syncWorld(world, state, dt) {

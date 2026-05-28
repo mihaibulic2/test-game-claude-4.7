@@ -16,6 +16,12 @@ export function resetSpawner(s) {
 // Returns: { spawnBoss: bool, spawnEnemy: string|null }
 export function tickSpawner(spawner, level, dt, prng) {
   spawner.t += dt;
+  // Peace bubble at the start of the level — no enemies for a few seconds
+  // so the player can take in the world and read the tutorial cards.
+  const peace = level.peaceTime || 0;
+  if (spawner.t < peace) {
+    return { spawnBoss: false, spawnEnemy: null };
+  }
   if (spawner.t >= level.duration) {
     if (!spawner.bossSpawned) {
       spawner.bossSpawned = true;
@@ -23,7 +29,8 @@ export function tickSpawner(spawner, level, dt, prng) {
     }
     return { spawnBoss: false, spawnEnemy: null };
   }
-  const u = Math.max(0, Math.min(1, spawner.t / level.duration));
+  // Ramp the spawn rate after the peace window, not from t=0.
+  const u = Math.max(0, Math.min(1, (spawner.t - peace) / Math.max(0.001, level.duration - peace)));
   const rate = lerp(level.spawnRate.start, level.spawnRate.end, u);
   spawner.accum += rate * dt;
   if (spawner.accum >= 1) {

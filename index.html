@@ -32,6 +32,9 @@
       #game-canvas {
         position: fixed; inset: 0; z-index: 0;
       }
+      /* Hide the system cursor while playing — the 3D reticle is the aim
+         indicator. The body class is toggled by main.js. */
+      body.playing { cursor: none; }
 
       /* Subtle radial vignette overlay */
       #vignette {
@@ -99,6 +102,44 @@
         bottom: 22px; left: 50%; transform: translateX(-50%);
         display: flex; gap: 10px;
       }
+
+      /* Tutorial / contextual hint card. */
+      #hint-card {
+        position: absolute;
+        top: 80px;
+        left: 50%;
+        transform: translateX(-50%) translateY(-8px);
+        padding: 12px 24px;
+        background: rgba(20, 8, 26, 0.55);
+        backdrop-filter: blur(12px) saturate(160%);
+        -webkit-backdrop-filter: blur(12px) saturate(160%);
+        border: 1px solid rgba(255, 240, 250, 0.25);
+        border-radius: 999px;
+        font-size: 14px;
+        letter-spacing: 2px;
+        text-transform: uppercase;
+        color: var(--pearl);
+        opacity: 0;
+        transition: opacity 0.45s ease, transform 0.45s ease;
+        text-shadow: 0 0 24px rgba(255, 214, 233, 0.25);
+        pointer-events: none;
+      }
+      #hint-card.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+      #hint-card .kbd {
+        display: inline-block;
+        padding: 2px 8px;
+        margin: 0 4px;
+        font-size: 11px;
+        border: 1px solid rgba(255, 240, 250, 0.4);
+        border-radius: 5px;
+        background: rgba(255, 240, 250, 0.05);
+      }
+      #hint-card .pink {
+        color: var(--pink-soft);
+      }
       .pup-chip {
         padding: 6px 12px; border-radius: 999px;
         background: rgba(255, 240, 250, 0.15);
@@ -109,20 +150,9 @@
       }
       .pup-chip .t { opacity: 0.75; margin-left: 6px; font-variant-numeric: tabular-nums; }
 
-      /* Center crosshair (tiny petal) */
-      #crosshair {
-        position: fixed; left: 50%; top: 50%; z-index: 6;
-        width: 18px; height: 18px; margin: -9px 0 0 -9px;
-        pointer-events: none; opacity: 0.6;
-        transition: opacity 0.2s;
-      }
-      #crosshair::before, #crosshair::after {
-        content: ''; position: absolute; inset: 0;
-        background: var(--pink-soft);
-        border-radius: 50%;
-      }
-      #crosshair::before { width: 3px; height: 12px; left: 7.5px; top: 3px; }
-      #crosshair::after  { width: 12px; height: 3px; top: 7.5px; left: 3px; }
+      /* The 3D in-world reticle replaces the HTML crosshair during play.
+         The HTML one is kept only as a non-play placeholder. */
+      #crosshair { display: none; }
 
       /* === Overlay (menu / story / gameover / victory) === */
       #overlay {
@@ -208,6 +238,7 @@
       </div>
       <div id="hud-sector"><span id="sector-name"></span><span class="small" id="sector-sub"></span></div>
       <div id="hud-powerups"></div>
+      <div id="hint-card"></div>
     </div>
 
     <div id="overlay">

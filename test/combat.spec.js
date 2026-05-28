@@ -68,6 +68,23 @@ describe('combat — player fire', () => {
     updatePlayerFire(st, { fire: true }, 0.01);
     expect(st.bullets.length).toBe(3);
   });
+
+  it('intents.aim re-aims bullets toward a world point', () => {
+    const st = freshState();
+    // Ship at origin, aim at +X (to the right of straight ahead).
+    updatePlayerFire(st, { fire: true, aim: V(50, 0, 0) }, 0.01);
+    expect(st.bullets.length).toBe(1);
+    const v = st.bullets[0].vel;
+    // Velocity should be mostly +X, not -Z.
+    expect(v.x).toBeGreaterThan(Math.abs(v.z));
+  });
+
+  it('no aim provided → bullets go along ship forward (-Z by default)', () => {
+    const st = freshState();
+    updatePlayerFire(st, { fire: true }, 0.01);
+    expect(st.bullets[0].vel.z).toBeLessThan(0);
+    expect(Math.abs(st.bullets[0].vel.x)).toBeLessThan(0.01);
+  });
 });
 
 describe('combat — enemy spawning & AI', () => {
